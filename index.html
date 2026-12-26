@@ -939,42 +939,65 @@
       navigator.clipboard.writeText(input.value);
     }
 
-    // 6. Raga Yaman / Kalyan-inspired Bansuri Flute Synthesizer (Web Audio API)
+    // 6. Raga Yaman classical ensemble: alap, jod and gat
+    // Original Web Audio arrangement; no external audio file required.
     let audioCtx = null;
     let isPlaying = false;
     let melodyTimer = null;
     let droneOscs = [];
-
-    // D Major / Yaman scale frequencies (Sa = D4, Re = E4, Ga = F#4, Ma# = G#4, Pa = A4, Dha = B4, Ni = C#5, Sa' = D5)
-    const phrase = [
-      { f: 246.94, d: 1.5, glide: 0 },     // Ni (lower)
-      { f: 293.66, d: 1.8, glide: 246.94 }, // Sa
-      { f: 329.63, d: 1.4, glide: 293.66 }, // Re
-      { f: 369.99, d: 2.2, glide: 329.63 }, // Ga
-      { f: 415.30, d: 1.6, glide: 369.99 }, // Tivra Ma
-      { f: 440.00, d: 2.5, glide: 415.30 }, // Pa
-      { f: 369.99, d: 1.8, glide: 440.00 }, // Ga
-      { f: 329.63, d: 1.5, glide: 369.99 }, // Re
-      { f: 493.88, d: 2.0, glide: 440.00 }, // Dha
-      { f: 554.37, d: 1.6, glide: 493.88 }, // Ni
-      { f: 587.33, d: 2.8, glide: 554.37 }, // Sa'
-      { f: 440.00, d: 2.2, glide: 587.33 }, // Pa
-      { f: 369.99, d: 2.0, glide: 415.30 }, // Ga
-      { f: 293.66, d: 3.0, glide: 329.63 }  // Sa
-    ];
+    let activeVoices = [];
     let noteIndex = 0;
+    let sectionIndex = 0;
+
+    const SWARA = {
+      Nl: 277.18, S: 293.66, R: 329.63, G: 369.99,
+      M: 415.30, P: 440.00, D: 493.88, N: 554.37, Sh: 587.33,
+      Sr: 587.33, Gr: 739.99, Mr: 830.61, Pr: 880.00
+    };
+
+    // Each phrase is a complete musical thought. Durations are in seconds.
+    const alap = [
+      ['Nl',2.4],['S',3.2],['R',2.0],['G',3.4],['M',4.0],
+      ['G',2.2],['R',2.0],['S',3.0],
+      ['R',2.0],['G',2.4],['M',3.0],['P',3.6],
+      ['M',2.0],['G',2.4],['R',2.0],['S',3.2],
+      ['G',2.0],['M',2.4],['P',2.8],['D',3.0],['N',3.2],['Sh',4.2],
+      ['N',2.2],['D',2.0],['P',3.0],['M',2.4],['G',2.4],['R',2.0],['S',4.0]
+    ];
+    const jod = [
+      ['S',1.1],['R',1.1],['G',1.5],['M',1.7],['G',1.0],['M',1.0],['P',2.0],
+      ['M',1.0],['P',1.0],['D',1.4],['N',1.6],['Sh',2.4],
+      ['N',1.0],['D',1.0],['P',1.8],['M',1.2],['G',1.2],['M',1.0],['G',1.0],['R',2.0],
+      ['S',1.4],['R',1.0],['G',1.2],['M',1.2],['P',1.8],['M',1.0],['G',1.0],['R',1.2],['S',2.4]
+    ];
+    const gat = [
+      ['G',0.72],['M',0.72],['P',1.05],['M',0.72],['G',0.72],['R',1.05],['S',1.45],
+      ['R',0.72],['G',0.72],['M',1.05],['P',0.72],['D',0.72],['N',1.05],['Sh',1.8],
+      ['N',0.72],['D',0.72],['P',1.05],['M',0.72],['G',0.72],['M',0.72],['G',0.72],['R',1.05],['S',1.5],
+      ['G',0.72],['M',0.72],['P',0.72],['D',0.72],['N',1.05],['Sh',1.4],['Sr',1.8],
+      ['Sh',0.72],['N',0.72],['D',0.72],['P',1.05],['M',0.72],['G',0.72],['R',1.05],['S',2.2]
+    ];
+    const phrases = [alap, jod, gat, gat];
+    const sectionNames = ['Alap', 'Jod', 'Vilambit Gat', 'Drut Gat'];
+
+    function makeGain(value, now) {
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(value, now);
+      gain.connect(audioCtx.destination);
+      return gain;
+    }
 
     function startDrone() {
-      // D2 - A2 - D3 subtle Tanpura drone
-      [73.42, 110.00, 146.83].forEach((freq, i) => {
+      // A soft, continuously breathing Sa–Pa–Sa tanpura bed.
+      [73.42, 110.00, 146.83, 220.00].forEach((freq, i) => {
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         const filter = audioCtx.createBiquadFilter();
         osc.type = i === 1 ? 'triangle' : 'sine';
         osc.frequency.value = freq;
         filter.type = 'lowpass';
-        filter.frequency.value = 380;
-        gain.gain.value = i === 0 ? 0.035 : 0.018;
+        filter.frequency.value = 520;
+        gain.gain.value = [0.025, 0.012, 0.018, 0.008][i];
         osc.connect(filter);
         filter.connect(gain);
         gain.connect(audioCtx.destination);
@@ -983,78 +1006,124 @@
       });
     }
 
-    function playBansuriNote(freq, duration, glideFrom) {
+    function playFlute(freq, duration, glideFrom, volume) {
       if (!isPlaying || !audioCtx) return;
       const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
-      const vib = audioCtx.createOscillator();
-      const vibGain = audioCtx.createGain();
+      const breath = audioCtx.createOscillator();
+      const breathGain = audioCtx.createGain();
       const filter = audioCtx.createBiquadFilter();
-      const gain = audioCtx.createGain();
+      const amp = audioCtx.createGain();
 
       osc.type = 'sine';
-      if (glideFrom > 0) {
+      if (glideFrom) {
         osc.frequency.setValueAtTime(glideFrom, now);
-        osc.frequency.exponentialRampToValueAtTime(freq, now + 0.28);
+        osc.frequency.exponentialRampToValueAtTime(freq, now + Math.min(0.42, duration * 0.28));
       } else {
         osc.frequency.setValueAtTime(freq, now);
       }
 
-      vib.frequency.value = 4.6;
-      vibGain.gain.setValueAtTime(0, now);
-      vibGain.gain.linearRampToValueAtTime(3.2, now + 0.45);
-      vib.connect(vibGain);
-      vibGain.connect(osc.frequency);
+      // Gentle breath-like vibrato, introduced after the note settles.
+      breath.frequency.value = 4.7;
+      breathGain.gain.setValueAtTime(0, now);
+      breathGain.gain.linearRampToValueAtTime(2.0, now + Math.min(0.7, duration * 0.45));
+      breath.connect(breathGain);
+      breathGain.connect(osc.frequency);
 
       filter.type = 'lowpass';
-      filter.frequency.value = 1200;
-
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.075, now + 0.26);
-      gain.gain.setValueAtTime(0.068, now + duration - 0.4);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      filter.frequency.value = 1450;
+      filter.Q.value = 0.55;
+      amp.gain.setValueAtTime(0.0001, now);
+      amp.gain.linearRampToValueAtTime(volume, now + Math.min(0.32, duration * 0.25));
+      amp.gain.setValueAtTime(volume * 0.88, now + Math.max(0.35, duration - 0.42));
+      amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
       osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(audioCtx.destination);
-
+      filter.connect(amp);
+      amp.connect(audioCtx.destination);
       osc.start(now);
-      vib.start(now);
-      osc.stop(now + duration + 0.05);
-      vib.stop(now + duration + 0.05);
+      breath.start(now);
+      osc.stop(now + duration + 0.04);
+      breath.stop(now + duration + 0.04);
+    }
+
+    function playSantoor(freq, volume) {
+      if (!isPlaying || !audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const amp = audioCtx.createGain();
+      const partial = audioCtx.createOscillator();
+      const partialGain = audioCtx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.value = freq * 2;
+      partial.type = 'sine';
+      partial.frequency.value = freq * 3.01;
+      amp.gain.setValueAtTime(0.0001, now);
+      amp.gain.linearRampToValueAtTime(volume, now + 0.012);
+      amp.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+      partialGain.gain.setValueAtTime(volume * 0.22, now);
+      partialGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+      osc.connect(amp);
+      partial.connect(partialGain);
+      amp.connect(audioCtx.destination);
+      partialGain.connect(audioCtx.destination);
+      osc.start(now);
+      partial.start(now);
+      osc.stop(now + 1.2);
+      partial.stop(now + 0.5);
     }
 
     function scheduleNextNote() {
       if (!isPlaying) return;
-      const n = phrase[noteIndex % phrase.length];
-      playBansuriNote(n.f, n.d, n.glide);
+      const phrase = phrases[sectionIndex];
+      const [swara, duration] = phrase[noteIndex];
+      const freq = SWARA[swara];
+      const glideFrom = noteIndex > 0 ? SWARA[phrase[noteIndex - 1][0]] : 0;
+      const isAlap = sectionIndex === 0;
+      const isFast = sectionIndex === 3;
+
+      playFlute(freq, duration, glideFrom, isAlap ? 0.062 : 0.072);
+
+      // Sparse, delicate santoor responses enter after the alap.
+      if (sectionIndex >= 1 && noteIndex % (isFast ? 2 : 3) === 0) {
+        playSantoor(freq, isFast ? 0.012 : 0.009);
+      }
+
       noteIndex++;
-      melodyTimer = setTimeout(scheduleNextNote, n.d * 1000 + 180);
+      if (noteIndex >= phrase.length) {
+        noteIndex = 0;
+        sectionIndex = (sectionIndex + 1) % phrases.length;
+        audioLabel.textContent = 'Playing: Raga Yaman · ' + sectionNames[sectionIndex];
+      }
+      melodyTimer = setTimeout(scheduleNextNote, duration * 1000 + (isAlap ? 260 : 120));
     }
 
     const audioBtn = document.getElementById('audioToggle');
     const audioLabel = document.getElementById('audioLabel');
 
     audioBtn.addEventListener('click', async () => {
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (audioCtx.state === 'suspended') {
-        await audioCtx.resume();
-      }
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+
       if (!isPlaying) {
         isPlaying = true;
         audioBtn.classList.add('playing');
-        audioLabel.textContent = 'Playing: Raga Yaman Flute';
+        audioLabel.textContent = 'Playing: Raga Yaman · Alap';
         if (droneOscs.length === 0) startDrone();
         scheduleNextNote();
       } else {
         isPlaying = false;
         clearTimeout(melodyTimer);
-        droneOscs.forEach(d => { try { d.osc.stop(); } catch(e){} });
+        droneOscs.forEach(d => { try { d.osc.stop(); } catch(e) {} });
         droneOscs = [];
         audioBtn.classList.remove('playing');
-        audioLabel.textContent = 'Raga Yaman Flute';
+        audioLabel.textContent = 'Raga Yaman Classical';
+        if (audioCtx) {
+          const ctxToClose = audioCtx;
+          audioCtx = null;
+          ctxToClose.close();
+        }
       }
     });
   </script>
