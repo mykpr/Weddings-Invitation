@@ -761,13 +761,25 @@
 
         <div class="card rsvp-card">
           <form id="rsvpForm" onsubmit="sendWhatsAppRSVP(event)">
+            <p class="section-subtitle" style="margin:0 0 22px;">Your presence would mean the world to us. Kindly share your response below.</p>
             <div class="form-group">
               <label for="guestName">Your Full Name</label>
-              <input type="text" id="guestName" required placeholder="Enter your name" />
+              <input type="text" id="guestName" name="name" required autocomplete="name" placeholder="Enter your name" />
             </div>
             <div class="form-group">
-              <label for="guestCount">Number of Guests</label>
-              <select id="guestCount">
+              <label for="guestPhone">WhatsApp / Contact Number</label>
+              <input type="tel" id="guestPhone" name="phone" autocomplete="tel" placeholder="Optional – include country code" />
+            </div>
+            <div class="form-group">
+              <label for="attendanceStatus">Will you be joining us?</label>
+              <select id="attendanceStatus" name="attendance" required onchange="toggleGuestCount()">
+                <option value="Joyfully accepting">Joyfully accepting</option>
+                <option value="Regretfully unable to attend">Regretfully unable to attend</option>
+              </select>
+            </div>
+            <div id="guestCountGroup" class="form-group">
+              <label for="guestCount">Number of Guests (including yourself)</label>
+              <select id="guestCount" name="guestCount">
                 <option value="1">1 Guest</option>
                 <option value="2">2 Guests</option>
                 <option value="3">3 Guests</option>
@@ -776,23 +788,23 @@
               </select>
             </div>
             <div class="form-group">
-              <label for="eventsAttending">Events Attending</label>
-              <select id="eventsAttending">
+              <label for="eventsAttending">Which celebration will you attend?</label>
+              <select id="eventsAttending" name="events">
                 <option value="All Events (Patna & Ranchi)">All Events (Patna &amp; Ranchi)</option>
                 <option value="Tilak Ceremony (25 Jan, Patna)">Tilak Ceremony (25 Jan, Patna)</option>
                 <option value="Haldi & Sangeet (27 Jan, Patna)">Haldi &amp; Sangeet (27 Jan, Patna)</option>
                 <option value="Barat & Wedding (29 Jan, Ranchi)">Barat &amp; Wedding (29 Jan, Ranchi)</option>
-                <option value="Sending Warm Wishes (Unable to attend)">Sending Warm Wishes (Unable to attend)</option>
               </select>
             </div>
             <div class="form-group">
               <label for="guestNote">Blessings / Note (Optional)</label>
-              <textarea id="guestNote" rows="3" placeholder="Write a message for Rishu & Mayank..."></textarea>
+              <textarea id="guestNote" name="note" rows="3" placeholder="Write a message for Rishu &amp; Mayank..."></textarea>
             </div>
             <div class="action-row">
-              <button type="submit" class="btn btn-primary">Send RSVP via WhatsApp</button>
+              <button type="submit" class="btn btn-primary">Confirm via WhatsApp</button>
               <button type="button" class="btn btn-outline" onclick="openModal()">Customize Guest Link</button>
             </div>
+            <p style="text-align:center;font-size:0.78rem;color:var(--text-muted);margin:16px 0 0;">Your response will open in WhatsApp for you to send to the hosts.</p>
           </form>
         </div>
       </div>
@@ -908,17 +920,35 @@
       link.click();
     }
 
-    // 4. WhatsApp RSVP
+    // 4. RSVP via WhatsApp
+    function toggleGuestCount() {
+      const attending = document.getElementById('attendanceStatus').value === 'Joyfully accepting';
+      const group = document.getElementById('guestCountGroup');
+      const count = document.getElementById('guestCount');
+      group.style.display = attending ? 'block' : 'none';
+      count.required = attending;
+    }
+
     function sendWhatsAppRSVP(e) {
       e.preventDefault();
       const name = document.getElementById('guestName').value.trim();
-      const count = document.getElementById('guestCount').value;
+      const phone = document.getElementById('guestPhone').value.trim();
+      const attendance = document.getElementById('attendanceStatus').value;
+      const count = attendance === 'Joyfully accepting' ? document.getElementById('guestCount').value : '0';
       const events = document.getElementById('eventsAttending').value;
       const note = document.getElementById('guestNote').value.trim();
-      let msg = `Namaste! RSVP for Rishu & Mayank's Wedding:%0AName: ${encodeURIComponent(name)}%0AGuests: ${encodeURIComponent(count)}%0AEvents: ${encodeURIComponent(events)}`;
-      if (note) msg += `%0AMessage: ${encodeURIComponent(note)}`;
-      window.open(`https://wa.me/?text=${msg}`, '_blank');
+      const lines = [
+        "Namaste! Wedding RSVP for Rishu & Mayank",
+        "Name: " + name,
+        "Response: " + attendance,
+        "Guests: " + count,
+        "Celebration: " + events
+      ];
+      if (phone) lines.push("Contact: " + phone);
+      if (note) lines.push("Message: " + note);
+      window.open("https://wa.me/?text=" + encodeURIComponent(lines.join("\n")), "_blank");
     }
+
 
     // 5. Customize Guest Link Modal
     function openModal() {
