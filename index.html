@@ -760,7 +760,7 @@
         </div>
 
         <div class="card rsvp-card">
-          <form id="rsvpForm" onsubmit="sendWhatsAppRSVP(event)">
+          <form id="rsvpForm" onsubmit="submitRSVP(event)">
             <p class="section-subtitle" style="margin:0 0 22px;">Your presence would mean the world to us. Kindly share your response below.</p>
             <div class="form-group">
               <label for="guestName">Your Full Name</label>
@@ -801,10 +801,10 @@
               <textarea id="guestNote" name="note" rows="3" placeholder="Write a message for Rishu &amp; Mayank..."></textarea>
             </div>
             <div class="action-row">
-              <button type="submit" class="btn btn-primary">Confirm via WhatsApp</button>
+              <button id="rsvpSubmitButton" type="submit" class="btn btn-primary">Submit RSVP</button>
               <button type="button" class="btn btn-outline" onclick="openModal()">Customize Guest Link</button>
             </div>
-            <p style="text-align:center;font-size:0.78rem;color:var(--text-muted);margin:16px 0 0;">Your response will open in WhatsApp for you to send to the hosts.</p>
+            <p id="rsvpStatus" role="status" aria-live="polite" style="text-align:center;font-size:0.84rem;color:var(--crimson);margin:16px 0 0;"></p><p style="text-align:center;font-size:0.78rem;color:var(--text-muted);margin:8px 0 0;">Your RSVP will be added to our wedding guest list.</p>
           </form>
         </div>
       </div>
@@ -920,7 +920,9 @@
       link.click();
     }
 
-    // 4. RSVP via WhatsApp
+    // 4. RSVP submission to Google Sheets via the deployed Apps Script Web App
+    const RSVP_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbzQOFgIf1ODmKTTj9ZmY5g8Nw2Rl2kRbjRsavOYG7NkGTsLgRli_C8TbyHBJMZ9laDh/exec';
+
     function toggleGuestCount() {
       const attending = document.getElementById('attendanceStatus').value === 'Joyfully accepting';
       const group = document.getElementById('guestCountGroup');
@@ -929,26 +931,51 @@
       count.required = attending;
     }
 
-    function sendWhatsAppRSVP(e) {
+    async function submitRSVP(e) {
       e.preventDefault();
-      const name = document.getElementById('guestName').value.trim();
-      const phone = document.getElementById('guestPhone').value.trim();
-      const attendance = document.getElementById('attendanceStatus').value;
-      const count = attendance === 'Joyfully accepting' ? document.getElementById('guestCount').value : '0';
-      const events = document.getElementById('eventsAttending').value;
-      const note = document.getElementById('guestNote').value.trim();
-      const lines = [
-        "Namaste! Wedding RSVP for Rishu & Mayank",
-        "Name: " + name,
-        "Response: " + attendance,
-        "Guests: " + count,
-        "Celebration: " + events
-      ];
-      if (phone) lines.push("Contact: " + phone);
-      if (note) lines.push("Message: " + note);
-      window.open("https://wa.me/?text=" + encodeURIComponent(lines.join("\n")), "_blank");
-    }
 
+      const form = document.getElementById('rsvpForm');
+      const button = document.getElementById('rsvpSubmitButton');
+      const status = document.getElementById('rsvpStatus');
+      if (!form.reportValidity()) return;
+
+      const attendance = document.getElementById('attendanceStatus').value;
+      const payload = {
+        name: document.getElementById('guestName').value.trim(),
+        phone: document.getElementById('guestPhone').value.trim(),
+        attendance: attendance,
+        guestCount: attendance === 'Joyfully accepting'
+          ? document.getElementById('guestCount').value
+          : '0',
+        events: document.getElementById('eventsAttending').value,
+        note: document.getElementById('guestNote').value.trim()
+      };
+
+      button.disabled = true;
+      button.textContent = 'Submitting…';
+      status.textContent = 'Please wait while we submit your response.';
+
+      try {
+        // Send JSON as plain text to avoid a CORS preflight. Apps Script receives
+        // the body in e.postData.contents and parses it with JSON.parse().
+        await fetch(RSVP_WEB_APP_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+
+        status.textContent = 'Thank you! Your RSVP has been submitted.';
+        form.reset();
+        toggleGuestCount();
+      } catch (error) {
+        console.error('RSVP submission failed:', error);
+        status.textContent = 'We could not submit your RSVP. Please check your connection and try again.';
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Submit RSVP';
+      }
+    }
 
     // 5. Customize Guest Link Modal
     function openModal() {
